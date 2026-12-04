@@ -13,7 +13,7 @@
 //     twist reframes a boring object as a gadget with data, every word
 //     earns its place, and it lands on the first read with no setup.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ENTRY = "I don't need a fitness tracker; my jeans already send a daily report.";
@@ -74,10 +74,18 @@ function main(): void {
     throw new Error(`entry failed validation: ${problems.join("; ")}`);
   }
 
-  const outputDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
+  // A blank MAKEFUN_OUTPUT_DIR counts as unset: `??` alone would keep ""
+  // and silently write into the current directory instead of /output.
+  const envDir = process.env.MAKEFUN_OUTPUT_DIR;
+  const outputDir = envDir && envDir.trim() !== "" ? envDir : "/output";
   mkdirSync(outputDir, { recursive: true });
   const outputPath = join(outputDir, "entry.txt");
-  writeFileSync(outputPath, ENTRY, "utf8");
+  // Write atomically: land the bytes in a temp file in the same directory,
+  // then rename over the destination, so a reader can never observe a
+  // half-written entry.txt if the process is interrupted mid-write.
+  const tempPath = join(outputDir, `.entry.txt.tmp-${process.pid}`);
+  writeFileSync(tempPath, ENTRY, "utf8");
+  renameSync(tempPath, outputPath);
 
   const written = readFileSync(outputPath, "utf8");
   if (written !== ENTRY) {
